@@ -87,6 +87,12 @@ const Tool = enum (u8) {
     circle,
 };
 
+const ShapeSubTool = enum {
+    full,
+    outline,
+    both,
+};
+
 const tool_select_recs = init_rects: {
     const tools_num = @typeInfo(Tool).@"enum".field_values.len;
     var rects: [tools_num]rl.Rectangle = undefined;
@@ -111,13 +117,15 @@ var secondary_color: usize = 0;
 var canvas: rl.RenderTexture = undefined;
 var preview_canvas: rl.RenderTexture = undefined;
 var selected_tool: Tool = .pen;
+var selected_shape_sub_tool: ShapeSubTool = .full;
 var g_thickness: f32 = 1.0;
-var camera: rl.Camera2D = .{
-    .offset = .{ .x = 200, .y = 200 },
-    .target = .{ .x = draw_zone.x + draw_zone.width * 0.5, .y = draw_zone.y + draw_zone.height * 0.5 },
-    .rotation = 0,
-    .zoom = 1,
-};
+//var camera: rl.Camera2D = .{
+//    .offset = .{ .x = 0, .y = 0 },
+//    //.target = .{ .x = draw_zone.x + draw_zone.width * 0.5, .y = draw_zone.y + draw_zone.height * 0.5 },
+//    .target = .{ .x = 0, .y = 0 },
+//    .rotation = 0,
+//    .zoom = 1,
+//};
 
 
 pub fn main() anyerror!void {
@@ -161,45 +169,47 @@ pub fn main() anyerror!void {
 
 fn update_draw_zone(mouse_pos: rl.Vector2) void {
     rl.setMouseCursor(.crosshair);
-    //const mouse_pos_rel = rl.math.vector2Subtract(mouse_pos, .{ .x = draw_zone.x, .y = draw_zone.y });
+    const mouse_pos_rel = rl.math.vector2Subtract(mouse_pos, .{ .x = draw_zone.x, .y = draw_zone.y });
 
     // clear preview canvas
     rl.beginTextureMode(preview_canvas);
     rl.clearBackground(.blank);
     rl.endTextureMode();
 
-    const renderScale = rl.Vector2 {
-        .x = @as(f32, @floatFromInt(rl.getRenderWidth())) /  @as(f32, @floatFromInt(rl.getScreenWidth())),
-        .y = @as(f32, @floatFromInt(rl.getRenderHeight())) / @as(f32, @floatFromInt(rl.getScreenHeight())),
-    };
+    //const renderScale = rl.Vector2 {
+    //    .x = @as(f32, @floatFromInt(rl.getRenderWidth())) /  @as(f32, @floatFromInt(rl.getScreenWidth())),
+    //    .y = @as(f32, @floatFromInt(rl.getRenderHeight())) / @as(f32, @floatFromInt(rl.getScreenHeight())),
+    //};
 
     // Translate based on mouse right click
-    if (rl.isKeyDown(.left_control)) {
-        if (rl.isMouseButtonDown(.left)) {
-            print("translate\n", .{});
-            const delta = rl.math.vector2Scale(rl.getMouseDelta(), -1.0 / camera.zoom);
-            camera.target = rl.math.vector2Add(camera.target, delta);
-        }
-        const wheel = rl.getMouseWheelMove();
-        if (wheel != 0) {
-            print("zoom {}\n", .{ wheel });
-            // Zoom based on mouse wheel
-            // Get the world point that is under the mouse
-            const mouseWorldPos = rl.getScreenToWorld2D(mouse_pos, camera);
+    //if (rl.isKeyDown(.left_control)) {
+    //    if (rl.isMouseButtonDown(.left)) {
+    //        print("translate\n", .{});
+    //        const delta = rl.math.vector2Scale(rl.getMouseDelta(), -1.0 / camera.zoom);
+    //        camera.target = rl.math.vector2Add(camera.target, delta);
+    //    }
+    //    const wheel = rl.getMouseWheelMove();
+    //    if (wheel != 0) {
+    //        print("zoom {}\n", .{ wheel });
+    //        // Zoom based on mouse wheel
+    //        // Get the world point that is under the mouse
+    //        const mouseWorldPos = rl.getScreenToWorld2D(mouse_pos, camera);
 
-            // Set the offset to where the mouse is, mouse is scaled to viewport space, but offset is in unscaled pixels
-            camera.offset = rl.math.vector2Multiply(mouse_pos, renderScale);
+    //        // Set the offset to where the mouse is, mouse is scaled to viewport space, but offset is in unscaled pixels
+    //        camera.offset = rl.math.vector2Multiply(mouse_pos, renderScale);
 
-            // Set the target to match, so that the camera maps the world space point
-            // under the cursor to the screen space point under the cursor at any zoom
-            camera.target = mouseWorldPos;
+    //        // Set the target to match, so that the camera maps the world space point
+    //        // under the cursor to the screen space point under the cursor at any zoom
+    //        camera.target = mouseWorldPos;
 
-            // Zoom increment
-            // Uses log scaling to provide consistent zoom speed
-            const scale = 0.2 * wheel;
-            camera.zoom = rl.math.clamp(std.math.exp(std.math.log(f32, 10, camera.zoom)+scale), 0.125, 64.0);
-        }
-    }
+    //        // Zoom increment
+    //        // Uses log scaling to provide consistent zoom speed
+    //        const scale = 0.2 * wheel;
+    //        camera.zoom = rl.math.clamp(std.math.exp(std.math.log(f32, 10, camera.zoom)+scale), 0.125, 64.0);
+    //    }
+    //}
+
+    //print("mouse {} target {} offset {}\n", .{ mouse_pos, camera.target, camera.offset });
 
     const mwheel = rl.getMouseWheelMove();
     if (mwheel != 0) {
@@ -207,13 +217,14 @@ fn update_draw_zone(mouse_pos: rl.Vector2) void {
     }
 
     switch (selected_tool) {
-        .pen => update_draw_zone_pen(mouse_pos),
-        .line, .rectangle, .circle => update_draw_zone_preview_tool(mouse_pos),
+        .pen => update_draw_zone_pen(mouse_pos_rel),
+        .line, .rectangle, .circle => update_draw_zone_preview_tool(mouse_pos_rel),
     }
 }
 
 fn update_tool_zone(mouse_pos: rl.Vector2) void {
     rl.setMouseCursor(.default);
+
     // find if a tool is selected
     const selection = inline for (tool_select_recs, @typeInfo(Tool).@"enum".field_values) |r, x| {
         if (rl.checkCollisionPointRec(mouse_pos, r)) {
@@ -268,6 +279,50 @@ fn draw_tool_zone() void {
         rl.drawRectangleLinesEx(r, 2, .black);
         rl.drawText(name, @intFromFloat(r.x + margin), @intFromFloat(r.y + margin), 14, .black);
     }
+
+    // display sub tool menu for the selected tool
+    switch (selected_tool) {
+        .pen => draw_sub_tool_pen(),
+        .line => draw_sub_tool_line(),
+        .rectangle => draw_sub_tool_rectangle(),
+        .circle => draw_sub_tool_circle(),
+    }
+}
+
+fn draw_sub_tool_pen() void {
+    // nothing for now
+}
+
+fn draw_sub_tool_line() void {
+    // nothing for now
+}
+
+fn draw_sub_tool_rectangle() void {
+    // TODO: comptime this, needs to be global for the update func
+    const last_tool_rec = tool_select_recs[tool_select_recs.len - 1];
+    const margin = tool_zone.width * 0.045;
+    const cx = tool_zone.width * 0.9;
+    const cy = cx * 0.35;
+    const dx = cx * 0.1 * 0.5;
+    const dy = dx * 0.5;
+    const x0 = tool_zone.x + dx;
+    const y0 = tool_zone.y + dy + last_tool_rec.y + last_tool_rec.height + 5 * margin;
+    for (@typeInfo(ShapeSubTool).@"enum".field_names, 0..) |name, i| {
+        const tmp = @as(f32, @floatFromInt(i));
+        const r: rl.Rectangle = .{
+            .x = x0,
+            .y = y0 + cy * tmp + dy * tmp,
+            .width = cx,
+            .height = cy,
+        };
+        rl.drawRectangleLinesEx(r, 2, .black);
+        rl.drawText(name, @intFromFloat(r.x + margin), @intFromFloat(r.y + margin), 14, .black);
+    }
+}
+
+fn draw_sub_tool_circle() void {
+    // same thing
+    draw_sub_tool_rectangle();
 }
 
 fn draw_color_zone() void {
@@ -290,7 +345,7 @@ fn update_draw_zone_pen(mouse_pos: rl.Vector2) void {
     const p1 = rl.math.vector2Subtract(mouse_pos, mouse_delta);
 
     rl.beginTextureMode(canvas);
-    rl.beginMode2D(camera);
+    //rl.beginMode2D(camera);
 
     if (rl.isMouseButtonDown(.left)) {
         rl.drawLineEx(p0, p1, g_thickness, color_palette[primary_color]);
@@ -298,7 +353,7 @@ fn update_draw_zone_pen(mouse_pos: rl.Vector2) void {
         rl.drawLineEx(p0, p1, g_thickness, color_palette[secondary_color]);
     }
 
-    rl.endMode2D();
+    //rl.endMode2D();
     rl.endTextureMode();
 }
 
@@ -348,7 +403,7 @@ fn update_draw_zone_preview_tool(mouse_pos: rl.Vector2) void {
 
 fn tool_texture_draw(tx: rl.RenderTexture, p0: rl.Vector2, p1: rl.Vector2, thickness: f32, color_idx: usize) void {
     rl.beginTextureMode(tx);
-    rl.beginMode2D(camera);
+    //rl.beginMode2D(camera);
 
     switch (selected_tool) {
         .line => tool_line_draw(p0, p1, thickness, color_idx),
@@ -357,7 +412,7 @@ fn tool_texture_draw(tx: rl.RenderTexture, p0: rl.Vector2, p1: rl.Vector2, thick
         else => unreachable,
     }
 
-    rl.endMode2D();
+    //rl.endMode2D();
     rl.endTextureMode();
 }
 
