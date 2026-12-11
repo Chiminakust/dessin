@@ -1,0 +1,394 @@
+const rl = @import("raylib");
+const std = @import("std");
+const print = std.debug.print;
+
+const TARGET_FPS = 120;
+
+const screenWidth = 1600;
+const screenHeight = 1200;
+
+const bottom_offset = (screenHeight * 5) / 100;
+const left_offset = (screenWidth * 5) / 100;
+const tool_zone = rl.Rectangle {
+    .x = 0,
+    .y = 0,
+    .width = left_offset,
+    .height = screenHeight - bottom_offset,
+};
+const color_zone = rl.Rectangle {
+    .x = 0,
+    .y = screenHeight - bottom_offset,
+    .width = screenWidth,
+    .height = bottom_offset,
+};
+const draw_zone = rl.Rectangle {
+    .x = left_offset,
+    .y = 0,
+    .width = screenWidth - left_offset,
+    .height = screenHeight - bottom_offset,
+};
+
+const color_palette = [_]rl.Color{
+    .black,
+    .white,
+    .light_gray,
+    .gray,
+    .dark_gray,
+    .gold,
+    .pink,
+    .red,
+    .maroon,
+    .green,
+    .lime,
+    .dark_green,
+    .sky_blue,
+    .blue,
+    .dark_blue,
+    .purple,
+    .violet,
+    .dark_purple,
+    .beige,
+    .brown,
+    .dark_brown,
+    .yellow,
+};
+const NUM_COLORS = color_palette.len;
+
+const color_palette_recs = init_rects: {
+    var rects: [NUM_COLORS]rl.Rectangle = undefined;
+    // size of the side of the square of a color
+    const c = color_zone.height * 0.9 * 0.5;
+    // horizontal spacing between boxes
+    const dx = @ceil(c * 0.07);
+    // vertical spacing between boxes
+    const dy = c * 0.1;
+    // starting x coord
+    const x0 = color_zone.x + dx;
+    // starting y coord
+    const y0 = color_zone.y + dy;
+    // number of colors in a row
+    const n = NUM_COLORS >> 1;
+
+    for (&rects, 0..) |*rect, i| {
+        const row = @as(comptime_float, @floatFromInt(i % n));
+        const col = @as(comptime_float, @floatFromInt(i / n));
+        rect.x = x0 + c * row + dx * row;
+        rect.y = y0 + c * col + dy * col;
+        rect.width = c;
+        rect.height = c;
+    }
+    break :init_rects rects;
+};
+
+const Tool = enum (u8) {
+    pen,
+    line,
+    rectangle,
+    circle,
+};
+
+const tool_select_recs = init_rects: {
+    const tools_num = @typeInfo(Tool).@"enum".field_values.len;
+    var rects: [tools_num]rl.Rectangle = undefined;
+    const cx = tool_zone.width * 0.9;
+    const cy = cx * 0.35;
+    const dx = cx * 0.1 * 0.5;
+    const dy = dx * 0.5;
+    const x0 = tool_zone.x + dx;
+    const y0 = tool_zone.y + dy;
+    for (&rects, 0..) |*r, i| {
+        r.x = x0;
+        r.y = y0 + cy * i + dy * i;
+        r.width = cx;
+        r.height = cy;
+    }
+    break :init_rects rects;
+};
+
+// global variables
+var primary_color: usize = 0;
+var secondary_color: usize = 0;
+var canvas: rl.RenderTexture = undefined;
+var preview_canvas: rl.RenderTexture = undefined;
+var selected_tool: Tool = .pen;
+var g_thickness: f32 = 1.0;
+var camera: rl.Camera2D = .{
+    .offset = .{ .x = 200, .y = 200 },
+    .target = .{ .x = draw_zone.x + draw_zone.width * 0.5, .y = draw_zone.y + draw_zone.height * 0.5 },
+    .rotation = 0,
+    .zoom = 1,
+};
+
+
+pub fn main() anyerror!void {
+    rl.initWindow(screenWidth, screenHeight, "Dessin");
+    defer rl.closeWindow(); // Close window and OpenGL context
+
+    rl.setTargetFPS(TARGET_FPS);
+
+    canvas = try rl.loadRenderTexture(draw_zone.width, draw_zone.height);
+    preview_canvas = try rl.loadRenderTexture(draw_zone.width, draw_zone.height);
+    rl.beginTextureMode(canvas);
+    rl.clearBackground(.white);
+    rl.endTextureMode();
+
+    // Main game loop
+    while (!rl.windowShouldClose()) { // Detect window close button or ESC key
+        // Update
+        const mouse_pos = rl.getMousePosition();
+
+        if (rl.checkCollisionPointRec(mouse_pos, draw_zone)) {
+            // TODO: if the last mouse_pos was within bounds, finish the state
+            // if the mouse button is held down still
+            update_draw_zone(mouse_pos);
+        } else if (rl.checkCollisionPointRec(mouse_pos, tool_zone)) {
+            update_tool_zone(mouse_pos);
+        } else if (rl.checkCollisionPointRec(mouse_pos, color_zone)) {
+            update_color_zone(mouse_pos);
+        }
+
+        // Draw
+        rl.beginDrawing();
+        defer rl.endDrawing();
+        rl.clearBackground(.white);
+        drawBorders();
+
+        draw_draw_zone();
+        draw_tool_zone();
+        draw_color_zone();
+    }
+}
+
+fn update_draw_zone(mouse_pos: rl.Vector2) void {
+    rl.setMouseCursor(.crosshair);
+    //const mouse_pos_rel = rl.math.vector2Subtract(mouse_pos, .{ .x = draw_zone.x, .y = draw_zone.y });
+
+    // clear preview canvas
+    rl.beginTextureMode(preview_canvas);
+    rl.clearBackground(.blank);
+    rl.endTextureMode();
+
+    const renderScale = rl.Vector2 {
+        .x = @as(f32, @floatFromInt(rl.getRenderWidth())) /  @as(f32, @floatFromInt(rl.getScreenWidth())),
+        .y = @as(f32, @floatFromInt(rl.getRenderHeight())) / @as(f32, @floatFromInt(rl.getScreenHeight())),
+    };
+
+    // Translate based on mouse right click
+    if (rl.isKeyDown(.left_control)) {
+        if (rl.isMouseButtonDown(.left)) {
+            print("translate\n", .{});
+            const delta = rl.math.vector2Scale(rl.getMouseDelta(), -1.0 / camera.zoom);
+            camera.target = rl.math.vector2Add(camera.target, delta);
+        }
+        const wheel = rl.getMouseWheelMove();
+        if (wheel != 0) {
+            print("zoom {}\n", .{ wheel });
+            // Zoom based on mouse wheel
+            // Get the world point that is under the mouse
+            const mouseWorldPos = rl.getScreenToWorld2D(mouse_pos, camera);
+
+            // Set the offset to where the mouse is, mouse is scaled to viewport space, but offset is in unscaled pixels
+            camera.offset = rl.math.vector2Multiply(mouse_pos, renderScale);
+
+            // Set the target to match, so that the camera maps the world space point
+            // under the cursor to the screen space point under the cursor at any zoom
+            camera.target = mouseWorldPos;
+
+            // Zoom increment
+            // Uses log scaling to provide consistent zoom speed
+            const scale = 0.2 * wheel;
+            camera.zoom = rl.math.clamp(std.math.exp(std.math.log(f32, 10, camera.zoom)+scale), 0.125, 64.0);
+        }
+    }
+
+    const mwheel = rl.getMouseWheelMove();
+    if (mwheel != 0) {
+        g_thickness += mwheel;
+    }
+
+    switch (selected_tool) {
+        .pen => update_draw_zone_pen(mouse_pos),
+        .line, .rectangle, .circle => update_draw_zone_preview_tool(mouse_pos),
+    }
+}
+
+fn update_tool_zone(mouse_pos: rl.Vector2) void {
+    rl.setMouseCursor(.default);
+    // find if a tool is selected
+    const selection = inline for (tool_select_recs, @typeInfo(Tool).@"enum".field_values) |r, x| {
+        if (rl.checkCollisionPointRec(mouse_pos, r)) {
+            break @as(Tool, @fromBackingInt(x));
+        }
+    } else selected_tool;
+    if (rl.isMouseButtonDown(.left)) {
+        selected_tool = selection;
+    }
+}
+
+fn update_color_zone(mouse_pos: rl.Vector2) void {
+    rl.setMouseCursor(.default);
+
+    // find if a color is selected
+    const color_idx = for (color_palette_recs, 0..) |r, i| {
+        if (rl.checkCollisionPointRec(mouse_pos, r)) {
+            break i;
+        }
+    } else NUM_COLORS;
+    if (rl.isMouseButtonDown(.left)) {
+        if (color_idx < NUM_COLORS) {
+            primary_color = color_idx;
+        }
+    }
+    if (rl.isMouseButtonDown(.right)) {
+        if (color_idx < NUM_COLORS) {
+            secondary_color = color_idx;
+        }
+    }
+}
+
+fn draw_draw_zone() void {
+    rl.drawTextureRec(
+        canvas.texture,
+        .{ .x = 0, .y = 0, .width = @floatFromInt(canvas.texture.width), .height = @floatFromInt(-canvas.texture.height) },
+        .{ .x = draw_zone.x, .y = draw_zone.y },
+        .white
+    );
+    // draw preview canvas
+    rl.drawTextureRec(
+        preview_canvas.texture,
+        .{ .x = 0, .y = 0, .width = @floatFromInt(canvas.texture.width), .height = @floatFromInt(-canvas.texture.height) },
+        .{ .x = draw_zone.x, .y = draw_zone.y },
+        .white
+    );
+}
+
+fn draw_tool_zone() void {
+    const margin = tool_zone.width * 0.045;
+    for (@typeInfo(Tool).@"enum".field_names, tool_select_recs) |name, r| {
+        rl.drawRectangleLinesEx(r, 2, .black);
+        rl.drawText(name, @intFromFloat(r.x + margin), @intFromFloat(r.y + margin), 14, .black);
+    }
+}
+
+fn draw_color_zone() void {
+    for (color_palette, color_palette_recs) |c, r| {
+        rl.drawRectangleRec(r, c);
+        rl.drawRectangleLinesEx(r, 2, .black);
+    }
+}
+
+fn drawBorders() void {
+    rl.drawRectangleRec(tool_zone, .light_gray);
+    rl.drawLineEx(.{ .x = left_offset, .y = 0 }, .{ .x = left_offset, .y = color_zone.y }, 2.0, .black);
+    rl.drawRectangleRec(color_zone, .light_gray);
+    rl.drawLineEx(.{ .x = 0, .y = color_zone.y }, .{ .x = screenWidth, .y = color_zone.y }, 2.0, .black);
+}
+
+fn update_draw_zone_pen(mouse_pos: rl.Vector2) void {
+    const mouse_delta = rl.getMouseDelta();
+    const p0 = mouse_pos;
+    const p1 = rl.math.vector2Subtract(mouse_pos, mouse_delta);
+
+    rl.beginTextureMode(canvas);
+    rl.beginMode2D(camera);
+
+    if (rl.isMouseButtonDown(.left)) {
+        rl.drawLineEx(p0, p1, g_thickness, color_palette[primary_color]);
+    } else if (rl.isMouseButtonDown(.right)) {
+        rl.drawLineEx(p0, p1, g_thickness, color_palette[secondary_color]);
+    }
+
+    rl.endMode2D();
+    rl.endTextureMode();
+}
+
+fn update_draw_zone_preview_tool(mouse_pos: rl.Vector2) void {
+    // locally scoped global state variable
+    const S = struct {
+        var state: enum {
+            reset,
+            preview,
+        } = .reset;
+        var start_pos: rl.Vector2 = .{ .x = 0, .y = 0 };
+        var mousebutton: rl.MouseButton = undefined;
+    };
+
+    switch (S.state) {
+        .reset => {
+            if (rl.isMouseButtonPressed(.left)) {
+                S.state = .preview;
+                S.start_pos = mouse_pos;
+                S.mousebutton = .left;
+            } else if (rl.isMouseButtonPressed(.right)) {
+                S.state = .preview;
+                S.start_pos = mouse_pos;
+                S.mousebutton = .right;
+            }
+        },
+        .preview => {
+            const col_idx = if (S.mousebutton == .left) primary_color else secondary_color;
+            // draw on preview canvas if button is still held
+            if (rl.isMouseButtonDown(S.mousebutton)) {
+                tool_texture_draw(preview_canvas, S.start_pos, mouse_pos, g_thickness, col_idx);
+            }
+
+            // draw on real canvas on button release
+            if (rl.isMouseButtonReleased(S.mousebutton)) {
+                S.state = .reset;
+                tool_texture_draw(canvas, S.start_pos, mouse_pos, g_thickness, col_idx);
+            }
+
+            // if the other mouse button is pressed, reset
+            if ((S.mousebutton == .left and rl.isMouseButtonPressed(.right)) or (S.mousebutton == .right and rl.isMouseButtonPressed(.left))) {
+                S.state = .reset;
+            }
+        },
+    }
+}
+
+fn tool_texture_draw(tx: rl.RenderTexture, p0: rl.Vector2, p1: rl.Vector2, thickness: f32, color_idx: usize) void {
+    rl.beginTextureMode(tx);
+    rl.beginMode2D(camera);
+
+    switch (selected_tool) {
+        .line => tool_line_draw(p0, p1, thickness, color_idx),
+        .rectangle => tool_rectangle_draw(p0, p1, thickness, color_idx),
+        .circle => tool_circle_draw(p0, p1, thickness, color_idx),
+        else => unreachable,
+    }
+
+    rl.endMode2D();
+    rl.endTextureMode();
+}
+
+fn tool_line_draw(p0: rl.Vector2, p1: rl.Vector2, thickness: f32, color_idx: usize) void {
+    rl.drawLineEx(p0, p1, thickness, color_palette[color_idx]);
+}
+
+fn tool_rectangle_draw(p0: rl.Vector2, p1: rl.Vector2, thickness: f32, color_idx: usize) void {
+    var rect: rl.Rectangle = undefined;
+    //rl.drawRectangleLinesEx(.{ .x = p0.x, .y = p0.y, .width = p1.x - p0.x, .height = p1.y - p0.y }, thickness, color_palette[color_idx]);
+    if (p0.x > p1.x) {
+        if (p0.y > p1.y) {
+            // todo X
+            rect = .{ .x = p1.x, .y = p1.y, .width = p0.x - p1.x, .height = p0.y - p1.y };
+        } else {
+            // todo X
+            rect = .{ .x = p1.x, .y = p0.y, .width = p0.x - p1.x, .height = p1.y - p0.y };
+        }
+    } else {
+        if (p0.y > p1.y) {
+            // todo
+            rect = .{ .x = p0.x, .y = p1.y, .width = p1.x - p0.x, .height = p0.y - p1.y };
+        } else {
+            // todo
+            rect = .{ .x = p0.x, .y = p0.y, .width = p1.x - p0.x, .height = p1.y - p0.y };
+        }
+    }
+    rl.drawRectangleLinesEx(rect, thickness, color_palette[color_idx]);
+}
+
+fn tool_circle_draw(p0: rl.Vector2, p1: rl.Vector2, thickness: f32, color_idx: usize) void {
+    const r = rl.math.vector2Length(rl.math.vector2Subtract(p1, p0));
+    rl.drawCircleLinesEx(p0, r, thickness, color_palette[color_idx]);
+}
