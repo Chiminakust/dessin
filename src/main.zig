@@ -4,8 +4,8 @@ const print = std.debug.print;
 
 const TARGET_FPS = 120;
 
-const screenWidth = 1600;
-const screenHeight = 1200;
+const screenWidth = 1440;
+const screenHeight = 800;
 
 const bottom_offset = (screenHeight * 5) / 100;
 const left_offset = (screenWidth * 5) / 100;
@@ -109,6 +109,29 @@ const tool_select_recs = init_rects: {
         r.height = cy;
     }
     break :init_rects rects;
+};
+
+const toolbox_margin = tool_zone.width * 0.045;
+const subtool_select_recs = init_rects: {
+    const subtools_num = @typeInfo(ShapeSubTool).@"enum".field_values.len;    
+    var rects: [subtools_num]rl.Rectangle = undefined;
+    const last_tool_rec = tool_select_recs[tool_select_recs.len - 1];
+    const cx = tool_zone.width * 0.9;
+    const cy = cx * 0.35;
+    const dx = cx * 0.1 * 0.5;
+    const dy = dx * 0.5;
+    const x0 = tool_zone.x + dx;
+    const y0 = tool_zone.y + dy + last_tool_rec.y + last_tool_rec.height + 5 * toolbox_margin;
+    for (0..subtools_num) |i| {
+        const tmp = @as(f32, @floatFromInt(i));
+        rects[i] = .{
+            .x = x0,
+            .y = y0 + cy * tmp + dy * tmp,
+            .width = cx,
+            .height = cy,
+        };
+    }
+    break: init_rects rects;
 };
 
 // global variables
@@ -226,13 +249,22 @@ fn update_tool_zone(mouse_pos: rl.Vector2) void {
     rl.setMouseCursor(.default);
 
     // find if a tool is selected
-    const selection = inline for (tool_select_recs, @typeInfo(Tool).@"enum".field_values) |r, x| {
+    const toolvalues = @typeInfo(Tool).@"enum".field_values;
+    const toolsel = inline for (tool_select_recs, toolvalues) |r, x| {
         if (rl.checkCollisionPointRec(mouse_pos, r)) {
             break @as(Tool, @fromBackingInt(x));
         }
     } else selected_tool;
+    // find if a subtool is selected
+    const subtoolvalues = @typeInfo(ShapeSubTool).@"enum".field_values;
+    const subtoolsel = inline for (subtool_select_recs, subtoolvalues) |r, x| {
+        if (rl.checkCollisionPointRec(mouse_pos, r)) {
+            break @as(ShapeSubTool, @fromBackingInt(x));
+        }
+    } else selected_shape_sub_tool;
     if (rl.isMouseButtonDown(.left)) {
-        selected_tool = selection;
+        selected_tool = toolsel;
+        selected_shape_sub_tool = subtoolsel;
     }
 }
 
@@ -274,10 +306,9 @@ fn draw_draw_zone() void {
 }
 
 fn draw_tool_zone() void {
-    const margin = tool_zone.width * 0.045;
     for (@typeInfo(Tool).@"enum".field_names, tool_select_recs) |name, r| {
         rl.drawRectangleLinesEx(r, 2, .black);
-        rl.drawText(name, @intFromFloat(r.x + margin), @intFromFloat(r.y + margin), 14, .black);
+        rl.drawText(name, @intFromFloat(r.x + toolbox_margin), @intFromFloat(r.y + toolbox_margin), 14, .black);
     }
 
     // display sub tool menu for the selected tool
@@ -298,25 +329,9 @@ fn draw_sub_tool_line() void {
 }
 
 fn draw_sub_tool_rectangle() void {
-    // TODO: comptime this, needs to be global for the update func
-    const last_tool_rec = tool_select_recs[tool_select_recs.len - 1];
-    const margin = tool_zone.width * 0.045;
-    const cx = tool_zone.width * 0.9;
-    const cy = cx * 0.35;
-    const dx = cx * 0.1 * 0.5;
-    const dy = dx * 0.5;
-    const x0 = tool_zone.x + dx;
-    const y0 = tool_zone.y + dy + last_tool_rec.y + last_tool_rec.height + 5 * margin;
-    for (@typeInfo(ShapeSubTool).@"enum".field_names, 0..) |name, i| {
-        const tmp = @as(f32, @floatFromInt(i));
-        const r: rl.Rectangle = .{
-            .x = x0,
-            .y = y0 + cy * tmp + dy * tmp,
-            .width = cx,
-            .height = cy,
-        };
+	for (subtool_select_recs, @typeInfo(ShapeSubTool).@"enum".field_names) |r, name| {
         rl.drawRectangleLinesEx(r, 2, .black);
-        rl.drawText(name, @intFromFloat(r.x + margin), @intFromFloat(r.y + margin), 14, .black);
+        rl.drawText(name, @intFromFloat(r.x + toolbox_margin), @intFromFloat(r.y + toolbox_margin), 14, .black);
     }
 }
 
@@ -440,7 +455,17 @@ fn tool_rectangle_draw(p0: rl.Vector2, p1: rl.Vector2, thickness: f32, color_idx
             rect = .{ .x = p0.x, .y = p0.y, .width = p1.x - p0.x, .height = p1.y - p0.y };
         }
     }
-    rl.drawRectangleLinesEx(rect, thickness, color_palette[color_idx]);
+
+    switch (selected_shape_sub_tool) {
+        .full => rl.drawRectangleRec(rect, color_palette[color_idx]),
+        .outline => rl.drawRectangleLinesEx(rect, thickness, color_palette[color_idx]),
+        .both => {
+            // outline is the opposite color of what is selected
+            const outcol = if (color_idx == primary_color) secondary_color else primary_color;
+            rl.drawRectangleRec(rect, color_palette[color_idx]);
+            rl.drawRectangleLinesEx(rect, thickness, color_palette[outcol]);
+        },
+    }
 }
 
 fn tool_circle_draw(p0: rl.Vector2, p1: rl.Vector2, thickness: f32, color_idx: usize) void {
