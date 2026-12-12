@@ -30,7 +30,7 @@ const draw_zone = rl.Rectangle {
     .height = screenHeight - bottom_offset,
 };
 
-const color_palette = [_]rl.Color{
+var color_palette = [_]rl.Color{
     .black,
     .white,
     .light_gray,
@@ -84,15 +84,15 @@ const color_palette_recs = init_rects: {
     break :init_rects rects;
 };
 
-const HSVA_NUM = 4;
-const hsva_slider_recs = init_rects: {
-    var rects: [HSVA_NUM]rl.Rectangle = undefined;
+const HSV_NUM = 3;
+const hsv_slider_recs = init_rects: {
+    var rects: [HSV_NUM]rl.Rectangle = undefined;
     const lastrec = color_palette_recs[color_palette_recs.len - 1];
     const x0 = lastrec.x + color_palette_box_side * 4;
     const y0 = lastrec.y - color_palette_box_side;
     const w = color_palette_box_side * 8;
     const h = color_palette_box_side * 0.5;
-    for (0..HSVA_NUM) |i| {
+    for (0..HSV_NUM) |i| {
         rects[i].x = x0 + i * w;
         rects[i].y = y0;
         rects[i].width = w;
@@ -158,12 +158,12 @@ const subtool_select_recs = init_rects: {
 // global variables
 var primary_color: usize = 0;
 var secondary_color: usize = 0;
+var last_clicked_color: usize = 0;
 var canvas: rl.RenderTexture = undefined;
 var preview_canvas: rl.RenderTexture = undefined;
 var selected_tool: Tool = .pen;
 var selected_shape_sub_tool: ShapeSubTool = .full;
 var g_thickness: f32 = 1.0;
-var hsva: [HSVA_NUM]f32 = .{ 0, 0, 0, 0};
 //var camera: rl.Camera2D = .{
 //    .offset = .{ .x = 0, .y = 0 },
 //    //.target = .{ .x = draw_zone.x + draw_zone.width * 0.5, .y = draw_zone.y + draw_zone.height * 0.5 },
@@ -299,14 +299,14 @@ fn update_color_zone(mouse_pos: rl.Vector2) void {
             break i;
         }
     } else NUM_COLORS;
-    if (rl.isMouseButtonDown(.left)) {
-        if (color_idx < NUM_COLORS) {
+    
+    if (color_idx < NUM_COLORS) {
+        if (rl.isMouseButtonDown(.left)) {
             primary_color = color_idx;
-        }
-    }
-    if (rl.isMouseButtonDown(.right)) {
-        if (color_idx < NUM_COLORS) {
+            last_clicked_color = color_idx;
+        } else if (rl.isMouseButtonDown(.right)) {
             secondary_color = color_idx;
+            last_clicked_color = color_idx;
         }
     }
 }
@@ -368,8 +368,15 @@ fn draw_color_zone() void {
         rl.drawRectangleLinesEx(r, 2, .black);
     }
     
-    for (0..HSVA_NUM) |i| {
-        _ = rg.slider(hsva_slider_recs[i], null, null, &hsva[i], 0, 255);
+    const hsv = rl.colorToHSV(color_palette[last_clicked_color]);
+    var hsv_arr = [HSV_NUM]f32{ hsv.x, hsv.y, hsv.z };
+    for (0..HSV_NUM) |i| {
+        const maxvalue: f32 = if (i == 0) 360 else 1;
+        const ret = rg.slider(hsv_slider_recs[i], null, null, &hsv_arr[i], 0, maxvalue);
+        if (ret != 0) {
+            // update last clicked color with new slider value
+            color_palette[last_clicked_color] = rl.colorFromHSV(hsv_arr[0], hsv_arr[1], hsv_arr[2]);
+        }
     }
 }
 
