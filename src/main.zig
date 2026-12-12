@@ -470,5 +470,15 @@ fn tool_rectangle_draw(p0: rl.Vector2, p1: rl.Vector2, thickness: f32, color_idx
 
 fn tool_circle_draw(p0: rl.Vector2, p1: rl.Vector2, thickness: f32, color_idx: usize) void {
     const r = rl.math.vector2Length(rl.math.vector2Subtract(p1, p0));
-    rl.drawCircleLinesEx(p0, r, thickness, color_palette[color_idx]);
+    
+    switch (selected_shape_sub_tool) {
+        .full => rl.drawCircleV(p0, r, color_palette[color_idx]),
+        .outline => rl.drawCircleLinesEx(p0, r, thickness, color_palette[color_idx]),
+        .both => {
+            // outline is the opposite color of what is selected
+            const outcol = if (color_idx == primary_color) secondary_color else primary_color;
+            rl.drawCircleV(p0, r, color_palette[color_idx]);
+            rl.drawCircleLinesEx(p0, r, thickness, color_palette[outcol]);
+        },
+    }
 }
