@@ -1,6 +1,8 @@
-const rl = @import("raylib");
 const std = @import("std");
 const print = std.debug.print;
+
+const rl = @import("raylib");
+const rg = @import("raygui");
 
 const TARGET_FPS = 120;
 
@@ -54,10 +56,12 @@ const color_palette = [_]rl.Color{
 };
 const NUM_COLORS = color_palette.len;
 
+// size of the side of the square of a color
+const color_palette_box_side = color_zone.height * 0.9 * 0.5;
 const color_palette_recs = init_rects: {
     var rects: [NUM_COLORS]rl.Rectangle = undefined;
-    // size of the side of the square of a color
-    const c = color_zone.height * 0.9 * 0.5;
+    // for brievety
+    const c = color_palette_box_side;
     // horizontal spacing between boxes
     const dx = @ceil(c * 0.07);
     // vertical spacing between boxes
@@ -78,6 +82,23 @@ const color_palette_recs = init_rects: {
         rect.height = c;
     }
     break :init_rects rects;
+};
+
+const HSVA_NUM = 4;
+const hsva_slider_recs = init_rects: {
+    var rects: [HSVA_NUM]rl.Rectangle = undefined;
+    const lastrec = color_palette_recs[color_palette_recs.len - 1];
+    const x0 = lastrec.x + color_palette_box_side * 4;
+    const y0 = lastrec.y - color_palette_box_side;
+    const w = color_palette_box_side * 8;
+    const h = color_palette_box_side * 0.5;
+    for (0..HSVA_NUM) |i| {
+        rects[i].x = x0 + i * w;
+        rects[i].y = y0;
+        rects[i].width = w;
+        rects[i].height = h;
+    }
+    break: init_rects rects;
 };
 
 const Tool = enum (u8) {
@@ -142,6 +163,7 @@ var preview_canvas: rl.RenderTexture = undefined;
 var selected_tool: Tool = .pen;
 var selected_shape_sub_tool: ShapeSubTool = .full;
 var g_thickness: f32 = 1.0;
+var hsva: [HSVA_NUM]f32 = .{ 0, 0, 0, 0};
 //var camera: rl.Camera2D = .{
 //    .offset = .{ .x = 0, .y = 0 },
 //    //.target = .{ .x = draw_zone.x + draw_zone.width * 0.5, .y = draw_zone.y + draw_zone.height * 0.5 },
@@ -344,6 +366,10 @@ fn draw_color_zone() void {
     for (color_palette, color_palette_recs) |c, r| {
         rl.drawRectangleRec(r, c);
         rl.drawRectangleLinesEx(r, 2, .black);
+    }
+    
+    for (0..HSVA_NUM) |i| {
+        _ = rg.slider(hsva_slider_recs[i], null, null, &hsva[i], 0, 255);
     }
 }
 
