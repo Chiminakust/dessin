@@ -106,7 +106,7 @@ const hsv_label_recs = init_recs: {
         recs[i].x = r.x;
         recs[i].y = r.y + r.height;
         recs[i].width = r.width;
-        recs[i].height = r.height;
+        recs[i].height = r.height * 2;
     }
     break: init_recs recs;
 };
@@ -389,7 +389,7 @@ fn draw_color_zone() void {
     
     for (0..HSV_NUM, hsv_slider_recs, hsv_label_recs) |i, s, l| {
         const maxvalue: f32 = if (i == 0) 360 else 1;
-        const ret = rg.slider(s, null, null, &hsv_arr[i], 0, maxvalue);
+        const ret = rg.sliderBar(s, null, null, &hsv_arr[i], 0, maxvalue);
         var buf: [32]u8 = undefined;
         const str = std.mem.printSentinel(&buf, "{}", .{hsv_arr[i]}, 0) catch "err";
         _ = rg.label(l, str);
