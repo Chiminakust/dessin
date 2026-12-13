@@ -58,8 +58,8 @@ const NUM_COLORS = color_palette.len;
 
 // size of the side of the square of a color
 const color_palette_box_side = color_zone.height * 0.9 * 0.5;
-const color_palette_recs = init_rects: {
-    var rects: [NUM_COLORS]rl.Rectangle = undefined;
+const color_palette_recs = init_recs: {
+    var recs: [NUM_COLORS]rl.Rectangle = undefined;
     // for brievety
     const c = color_palette_box_side;
     // horizontal spacing between boxes
@@ -73,7 +73,7 @@ const color_palette_recs = init_rects: {
     // number of colors in a row
     const n = NUM_COLORS >> 1;
 
-    for (&rects, 0..) |*rect, i| {
+    for (&recs, 0..) |*rect, i| {
         const row = @as(comptime_float, @floatFromInt(i % n));
         const col = @as(comptime_float, @floatFromInt(i / n));
         rect.x = x0 + c * row + dx * row;
@@ -81,24 +81,34 @@ const color_palette_recs = init_rects: {
         rect.width = c;
         rect.height = c;
     }
-    break :init_rects rects;
+    break :init_recs recs;
 };
 
 const HSV_NUM = 3;
-const hsv_slider_recs = init_rects: {
-    var rects: [HSV_NUM]rl.Rectangle = undefined;
+const hsv_slider_recs = init_recs: {
+    var recs: [HSV_NUM]rl.Rectangle = undefined;
     const lastrec = color_palette_recs[color_palette_recs.len - 1];
     const x0 = lastrec.x + color_palette_box_side * 4;
     const y0 = lastrec.y - color_palette_box_side;
     const w = color_palette_box_side * 8;
     const h = color_palette_box_side * 0.5;
     for (0..HSV_NUM) |i| {
-        rects[i].x = x0 + i * w;
-        rects[i].y = y0;
-        rects[i].width = w;
-        rects[i].height = h;
+        recs[i].x = x0 + i * w;
+        recs[i].y = y0;
+        recs[i].width = w;
+        recs[i].height = h;
     }
-    break: init_rects rects;
+    break: init_recs recs;
+};
+const hsv_label_recs = init_recs: {
+    var recs: [HSV_NUM]rl.Rectangle = undefined;
+    for (hsv_slider_recs, 0..) |r, i| {
+        recs[i].x = r.x;
+        recs[i].y = r.y + r.height;
+        recs[i].width = r.width;
+        recs[i].height = r.height;
+    }
+    break: init_recs recs;
 };
 
 const Tool = enum (u8) {
@@ -114,28 +124,28 @@ const ShapeSubTool = enum {
     both,
 };
 
-const tool_select_recs = init_rects: {
+const tool_select_recs = init_recs: {
     const tools_num = @typeInfo(Tool).@"enum".field_values.len;
-    var rects: [tools_num]rl.Rectangle = undefined;
+    var recs: [tools_num]rl.Rectangle = undefined;
     const cx = tool_zone.width * 0.9;
     const cy = cx * 0.35;
     const dx = cx * 0.1 * 0.5;
     const dy = dx * 0.5;
     const x0 = tool_zone.x + dx;
     const y0 = tool_zone.y + dy;
-    for (&rects, 0..) |*r, i| {
+    for (&recs, 0..) |*r, i| {
         r.x = x0;
         r.y = y0 + cy * i + dy * i;
         r.width = cx;
         r.height = cy;
     }
-    break :init_rects rects;
+    break :init_recs recs;
 };
 
 const toolbox_margin = tool_zone.width * 0.045;
-const subtool_select_recs = init_rects: {
+const subtool_select_recs = init_recs: {
     const subtools_num = @typeInfo(ShapeSubTool).@"enum".field_values.len;    
-    var rects: [subtools_num]rl.Rectangle = undefined;
+    var recs: [subtools_num]rl.Rectangle = undefined;
     const last_tool_rec = tool_select_recs[tool_select_recs.len - 1];
     const cx = tool_zone.width * 0.9;
     const cy = cx * 0.35;
@@ -145,20 +155,21 @@ const subtool_select_recs = init_rects: {
     const y0 = tool_zone.y + dy + last_tool_rec.y + last_tool_rec.height + 5 * toolbox_margin;
     for (0..subtools_num) |i| {
         const tmp = @as(f32, @floatFromInt(i));
-        rects[i] = .{
+        recs[i] = .{
             .x = x0,
             .y = y0 + cy * tmp + dy * tmp,
             .width = cx,
             .height = cy,
         };
     }
-    break: init_rects rects;
+    break: init_recs recs;
 };
 
 // global variables
 var primary_color: usize = 0;
 var secondary_color: usize = 0;
 var last_clicked_color: usize = 0;
+var hsv_arr = [HSV_NUM]f32{ 0, 0, 0 };
 var canvas: rl.RenderTexture = undefined;
 var preview_canvas: rl.RenderTexture = undefined;
 var selected_tool: Tool = .pen;
@@ -303,12 +314,20 @@ fn update_color_zone(mouse_pos: rl.Vector2) void {
     if (color_idx < NUM_COLORS) {
         if (rl.isMouseButtonDown(.left)) {
             primary_color = color_idx;
-            last_clicked_color = color_idx;
+            update_hsv_slider(color_idx);
         } else if (rl.isMouseButtonDown(.right)) {
             secondary_color = color_idx;
-            last_clicked_color = color_idx;
+            update_hsv_slider(color_idx);
         }
     }
+}
+
+fn update_hsv_slider(colidx: usize) void {
+    last_clicked_color = colidx;
+    const hsv = rl.colorToHSV(color_palette[last_clicked_color]);
+    hsv_arr[0] = hsv.x;
+    hsv_arr[1] = hsv.y;
+    hsv_arr[2] = hsv.z;
 }
 
 fn draw_draw_zone() void {
@@ -368,11 +387,12 @@ fn draw_color_zone() void {
         rl.drawRectangleLinesEx(r, 2, .black);
     }
     
-    const hsv = rl.colorToHSV(color_palette[last_clicked_color]);
-    var hsv_arr = [HSV_NUM]f32{ hsv.x, hsv.y, hsv.z };
-    for (0..HSV_NUM) |i| {
+    for (0..HSV_NUM, hsv_slider_recs, hsv_label_recs) |i, s, l| {
         const maxvalue: f32 = if (i == 0) 360 else 1;
-        const ret = rg.slider(hsv_slider_recs[i], null, null, &hsv_arr[i], 0, maxvalue);
+        const ret = rg.slider(s, null, null, &hsv_arr[i], 0, maxvalue);
+        var buf: [32]u8 = undefined;
+        const str = std.mem.printSentinel(&buf, "{}", .{hsv_arr[i]}, 0) catch "err";
+        _ = rg.label(l, str);
         if (ret != 0) {
             // update last clicked color with new slider value
             color_palette[last_clicked_color] = rl.colorFromHSV(hsv_arr[0], hsv_arr[1], hsv_arr[2]);
