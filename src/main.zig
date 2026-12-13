@@ -1,10 +1,20 @@
+/// Drawing program
+///
+/// TODO: implement undo:
+///       - divide the draw texture with a grid of cells
+///       - when a mouse button is down, record every cell affected by change 
+///         like it was before mouse button is released
+///       - push them on the stack
+///       - the stack also has a index of where to rollback to
+///       - cells are a rectangle image and the grid indices of where to
+///         restore it
 const std = @import("std");
 const print = std.debug.print;
 
 const rl = @import("raylib");
 const rg = @import("raygui");
 
-const TARGET_FPS = 120;
+const TARGET_FPS = 1000;
 
 const screenWidth = 1440;
 const screenHeight = 800;
@@ -200,6 +210,11 @@ pub fn main() anyerror!void {
     while (!rl.windowShouldClose()) { // Detect window close button or ESC key
         // Update
         const mouse_pos = rl.getMousePosition();
+
+        // catch ctrl+z
+        if (rl.isKeyDown(.left_control) and rl.isKeyPressed(.z)) {
+            print("ctrl-z\n", .{});
+        }
 
         if (rl.checkCollisionPointRec(mouse_pos, draw_zone)) {
             // TODO: if the last mouse_pos was within bounds, finish the state
@@ -398,6 +413,8 @@ fn draw_color_zone() void {
             color_palette[last_clicked_color] = rl.colorFromHSV(hsv_arr[0], hsv_arr[1], hsv_arr[2]);
         }
     }
+
+    rl.drawFPS(1000, 780);
 }
 
 fn drawBorders() void {
