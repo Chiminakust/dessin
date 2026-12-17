@@ -14,10 +14,10 @@ const print = std.debug.print;
 const rl = @import("raylib");
 const rg = @import("raygui");
 
-const TARGET_FPS = 1000;
+const TARGET_FPS = 120;
 
-const screenWidth = 1440;
-const screenHeight = 800;
+const screenWidth = 1920;
+const screenHeight = 1080;
 
 const bottom_offset = (screenHeight * 5) / 100;
 const left_offset = (screenWidth * 5) / 100;
@@ -32,6 +32,10 @@ const color_zone = rl.Rectangle {
     .y = screenHeight - bottom_offset,
     .width = screenWidth,
     .height = bottom_offset,
+};
+const fps_coord = rl.Vector2{ 
+    .x = color_zone.x + color_zone.width - 100,
+    .y = color_zone.y + color_zone.height - 20,
 };
 const draw_zone = rl.Rectangle {
     .x = left_offset,
@@ -83,13 +87,13 @@ const color_palette_recs = init_recs: {
     // number of colors in a row
     const n = NUM_COLORS >> 1;
 
-    for (&recs, 0..) |*rect, i| {
+    for (&recs, 0..) |*rec, i| {
         const row = @as(comptime_float, @floatFromInt(i % n));
         const col = @as(comptime_float, @floatFromInt(i / n));
-        rect.x = x0 + c * row + dx * row;
-        rect.y = y0 + c * col + dy * col;
-        rect.width = c;
-        rect.height = c;
+        rec.x = x0 + c * row + dx * row;
+        rec.y = y0 + c * col + dy * col;
+        rec.width = c;
+        rec.height = c;
     }
     break :init_recs recs;
 };
@@ -414,7 +418,7 @@ fn draw_color_zone() void {
         }
     }
 
-    rl.drawFPS(1000, 780);
+    rl.drawFPS(fps_coord.x, fps_coord.y);
 }
 
 fn drawBorders() void {
@@ -506,34 +510,30 @@ fn tool_line_draw(p0: rl.Vector2, p1: rl.Vector2, thickness: f32, color_idx: usi
 }
 
 fn tool_rectangle_draw(p0: rl.Vector2, p1: rl.Vector2, thickness: f32, color_idx: usize) void {
-    var rect: rl.Rectangle = undefined;
+    var rec: rl.Rectangle = undefined;
     //rl.drawRectangleLinesEx(.{ .x = p0.x, .y = p0.y, .width = p1.x - p0.x, .height = p1.y - p0.y }, thickness, color_palette[color_idx]);
     if (p0.x > p1.x) {
         if (p0.y > p1.y) {
-            // todo X
-            rect = .{ .x = p1.x, .y = p1.y, .width = p0.x - p1.x, .height = p0.y - p1.y };
+            rec = .{ .x = p1.x, .y = p1.y, .width = p0.x - p1.x, .height = p0.y - p1.y };
         } else {
-            // todo X
-            rect = .{ .x = p1.x, .y = p0.y, .width = p0.x - p1.x, .height = p1.y - p0.y };
+            rec = .{ .x = p1.x, .y = p0.y, .width = p0.x - p1.x, .height = p1.y - p0.y };
         }
     } else {
         if (p0.y > p1.y) {
-            // todo
-            rect = .{ .x = p0.x, .y = p1.y, .width = p1.x - p0.x, .height = p0.y - p1.y };
+            rec = .{ .x = p0.x, .y = p1.y, .width = p1.x - p0.x, .height = p0.y - p1.y };
         } else {
-            // todo
-            rect = .{ .x = p0.x, .y = p0.y, .width = p1.x - p0.x, .height = p1.y - p0.y };
+            rec = .{ .x = p0.x, .y = p0.y, .width = p1.x - p0.x, .height = p1.y - p0.y };
         }
     }
 
     switch (selected_shape_sub_tool) {
-        .full => rl.drawRectangleRec(rect, color_palette[color_idx]),
-        .outline => rl.drawRectangleLinesEx(rect, thickness, color_palette[color_idx]),
+        .full => rl.drawRectangleRec(rec, color_palette[color_idx]),
+        .outline => rl.drawRectangleLinesEx(rec, thickness, color_palette[color_idx]),
         .both => {
             // outline is the opposite color of what is selected
             const outcol = if (color_idx == primary_color) secondary_color else primary_color;
-            rl.drawRectangleRec(rect, color_palette[color_idx]);
-            rl.drawRectangleLinesEx(rect, thickness, color_palette[outcol]);
+            rl.drawRectangleRec(rec, color_palette[color_idx]);
+            rl.drawRectangleLinesEx(rec, thickness, color_palette[outcol]);
         },
     }
 }
