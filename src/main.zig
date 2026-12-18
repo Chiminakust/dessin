@@ -179,6 +179,19 @@ const subtool_select_recs = init_recs: {
     break: init_recs recs;
 };
 
+const undo_preview = rl.Rectangle{
+    .x = 1300,
+    .y = 1000,
+    .width = 60,
+    .height = 50,
+};
+
+
+// types for our undo recording
+const UndoFrame = rl.Image;
+const UndoDeque = std.Deque(UndoFrame);
+const UNDO_INITIAL_CAP = 16;
+
 // global variables
 var primary_color: usize = 0;
 var secondary_color: usize = 0;
@@ -196,9 +209,18 @@ var g_thickness: f32 = 1.0;
 //    .rotation = 0,
 //    .zoom = 1,
 //};
-
+var undo_dq: UndoDeque = undefined;
+var allocator: std.mem.Allocator = undefined;
+var undo_preview_idx: usize = 0;
+var undo_preview_canvas: rl.RenderTexture = undefined;
 
 pub fn main() anyerror!void {
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    allocator = arena.allocator();
+    undo_dq = try UndoDeque.initCapacity(allocator, UNDO_INITIAL_CAP);
+    defer undo_dq.deinit(allocator);
+
     rl.initWindow(screenWidth, screenHeight, "Dessin");
     defer rl.closeWindow(); // Close window and OpenGL context
 
@@ -206,6 +228,7 @@ pub fn main() anyerror!void {
 
     canvas = try rl.loadRenderTexture(draw_zone.width, draw_zone.height);
     preview_canvas = try rl.loadRenderTexture(draw_zone.width, draw_zone.height);
+    undo_preview_canvas = try rl.loadRenderTexture(undo_preview.width, undo_preview.height);
     rl.beginTextureMode(canvas);
     rl.clearBackground(.white);
     rl.endTextureMode();
@@ -215,9 +238,8 @@ pub fn main() anyerror!void {
         // Update
         const mouse_pos = rl.getMousePosition();
 
-        // catch ctrl+z
         if (rl.isKeyDown(.left_control) and rl.isKeyPressed(.z)) {
-            print("ctrl-z\n", .{});
+            undo();
         }
 
         if (rl.checkCollisionPointRec(mouse_pos, draw_zone)) {
@@ -285,6 +307,14 @@ fn update_draw_zone(mouse_pos: rl.Vector2) void {
     //}
 
     //print("mouse {} target {} offset {}\n", .{ mouse_pos, camera.target, camera.offset });
+    
+    // on frame where mouse is pressed, not held, save the current texture as 
+    // an image in the undo deque
+    // TODO: this will not do for complex tools such as region manipulation
+    // and pasting from clipboard
+    if (rl.isMouseButtonPressed(.left) or rl.isMouseButtonPressed(.right)) {
+        record_undo_frame();
+    }
 
     const mwheel = rl.getMouseWheelMove();
     if (mwheel != 0) {
@@ -339,6 +369,24 @@ fn update_color_zone(mouse_pos: rl.Vector2) void {
             update_hsv_slider(color_idx);
         }
     }
+
+    // undo deque navigation preview
+    if (rg.button(.{ .x = 1200, .y = 1000, .width = 20, .height=20}, "prev")) {
+        // previous
+        if (undo_preview_idx != 0) {
+            undo_preview_idx -= 1;
+        }
+    }
+    if (rg.button(.{ .x = 1400, .y = 1000, .width = 20, .height=20}, "next")) {
+        // next
+        if (undo_preview_idx != undo_dq.len-1) {
+            undo_preview_idx += 1;
+        }
+    }
+    // display undo deque preview image at index
+    if (undo_dq.len > 0) {
+        rl.updateTexture(undo_preview_canvas.texture, undo_dq.at(undo_preview_idx).data);
+    }
 }
 
 fn update_hsv_slider(colidx: usize) void {
@@ -350,6 +398,7 @@ fn update_hsv_slider(colidx: usize) void {
 }
 
 fn draw_draw_zone() void {
+    //print("draw zone canvas.texture.id={}\n", .{canvas.texture.id});
     rl.drawTextureRec(
         canvas.texture,
         .{ .x = 0, .y = 0, .width = @floatFromInt(canvas.texture.width), .height = @floatFromInt(-canvas.texture.height) },
@@ -419,6 +468,15 @@ fn draw_color_zone() void {
     }
 
     rl.drawFPS(fps_coord.x, fps_coord.y);
+    
+    rl.beginTextureMode(undo_preview_canvas);
+    rl.drawTextureRec(
+        undo_preview_canvas.texture,
+        undo_preview,
+        .{ .x = color_zone.x, .y = color_zone.y },
+        .white
+    );
+    rl.endTextureMode();
 }
 
 fn drawBorders() void {
@@ -550,5 +608,25 @@ fn tool_circle_draw(p0: rl.Vector2, p1: rl.Vector2, thickness: f32, color_idx: u
             rl.drawCircleV(p0, r, color_palette[color_idx]);
             rl.drawCircleLinesEx(p0, r, thickness, color_palette[outcol]);
         },
+    }
+}
+
+fn record_undo_frame() void {
+    print("recording undo frame\n", .{});
+    const img = rl.loadImageFromTexture(canvas.texture) catch |err| {
+        print("failed to load image from texture: {}\n", .{ err });
+        return;
+    };
+    undo_dq.pushBack(allocator, img) catch {
+        print("memory error\n", .{});
+    };
+    print("undo_dq head {} len {}\n", .{ undo_dq.head, undo_dq.len });
+}
+ 
+fn undo() void {
+    print("undo\n", .{});
+    if (undo_dq.popBack()) |frame| {
+        rl.updateTexture(canvas.texture, frame.data);
+        rl.unloadImage(frame);
     }
 }

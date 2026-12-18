@@ -1,0 +1,4 @@
+- zoom in draw zone
+- undo
+- paste pictures from clipboard
+- select region
