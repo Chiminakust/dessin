@@ -408,8 +408,8 @@ fn draw_draw_zone() void {
     // draw preview canvas
     rl.drawTextureRec(
         preview_canvas.texture,
-        undo_preview,
-        .{ .x = undo_preview.x, .y = undo_preview.y },
+        .{ .x = 0, .y = 0, .width = @floatFromInt(canvas.texture.width), .height = @floatFromInt(-canvas.texture.height) },
+        .{ .x = draw_zone.x, .y = draw_zone.y },
         .white
     );
 }
