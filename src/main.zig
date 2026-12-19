@@ -8,6 +8,7 @@
 ///       - the stack also has a index of where to rollback to
 ///       - cells are a rectangle image and the grid indices of where to
 ///         restore it
+
 const std = @import("std");
 const print = std.debug.print;
 
@@ -125,6 +126,30 @@ const hsv_label_recs = init_recs: {
     break: init_recs recs;
 };
 
+const undo_preview_prev = init: {
+    const last_slider = hsv_slider_recs[HSV_NUM - 1];
+    break: init rl.Rectangle{
+        .x = last_slider.x + last_slider.width + 10,
+        .y = last_slider.y,
+        .width = 50,
+        .height = color_zone.height * 0.8,
+    };
+};
+
+const undo_preview = rl.Rectangle{
+    .x = undo_preview_prev.x + undo_preview_prev.width + 10,
+    .y = undo_preview_prev.y,
+    .width = 200,
+    .height = undo_preview_prev.width,
+};
+
+const undo_preview_next = rl.Rectangle{
+    .x = undo_preview.x + undo_preview.width + 10,
+    .y = undo_preview_prev.y,
+    .width = undo_preview_prev.width,
+    .height = undo_preview_prev.width,
+};
+
 const Tool = enum (u8) {
     pen,
     line,
@@ -179,14 +204,6 @@ const subtool_select_recs = init_recs: {
     break: init_recs recs;
 };
 
-const undo_preview = rl.Rectangle{
-    .x = 1300,
-    .y = 1000,
-    .width = 60,
-    .height = 50,
-};
-
-
 // types for our undo recording
 const UndoFrame = rl.Image;
 const UndoDeque = std.Deque(UndoFrame);
@@ -212,6 +229,7 @@ var g_thickness: f32 = 1.0;
 var undo_dq: UndoDeque = undefined;
 var allocator: std.mem.Allocator = undefined;
 var undo_preview_idx: usize = 0;
+var undo_preview_updated: bool = true;
 var undo_preview_canvas: rl.RenderTexture = undefined;
 
 pub fn main() anyerror!void {
@@ -369,24 +387,6 @@ fn update_color_zone(mouse_pos: rl.Vector2) void {
             update_hsv_slider(color_idx);
         }
     }
-
-    // undo deque navigation preview
-    if (rg.button(.{ .x = 1200, .y = 1000, .width = 20, .height=20}, "prev")) {
-        // previous
-        if (undo_preview_idx != 0) {
-            undo_preview_idx -= 1;
-        }
-    }
-    if (rg.button(.{ .x = 1400, .y = 1000, .width = 20, .height=20}, "next")) {
-        // next
-        if (undo_preview_idx != undo_dq.len-1) {
-            undo_preview_idx += 1;
-        }
-    }
-    // display undo deque preview image at index
-    if (undo_dq.len > 0) {
-        rl.updateTexture(undo_preview_canvas.texture, undo_dq.at(undo_preview_idx).data);
-    }
 }
 
 fn update_hsv_slider(colidx: usize) void {
@@ -408,8 +408,8 @@ fn draw_draw_zone() void {
     // draw preview canvas
     rl.drawTextureRec(
         preview_canvas.texture,
-        .{ .x = 0, .y = 0, .width = @floatFromInt(canvas.texture.width), .height = @floatFromInt(-canvas.texture.height) },
-        .{ .x = draw_zone.x, .y = draw_zone.y },
+        undo_preview,
+        .{ .x = undo_preview.x, .y = undo_preview.y },
         .white
     );
 }
@@ -468,15 +468,32 @@ fn draw_color_zone() void {
     }
 
     rl.drawFPS(fps_coord.x, fps_coord.y);
+
+    // undo deque navigation preview
+    if (rg.button(undo_preview_prev, "prev")) {
+        decrement_undo_preview_idx();
+    }
+    if (rg.button(undo_preview_next, "next")) {
+        increment_undo_preview_idx();
+    }
     
-    rl.beginTextureMode(undo_preview_canvas);
-    rl.drawTextureRec(
-        undo_preview_canvas.texture,
-        undo_preview,
-        .{ .x = color_zone.x, .y = color_zone.y },
-        .white
+    // display undo deque preview image at index
+    if (undo_dq.len > 0 and undo_preview_updated) {
+        var img = rl.imageCopy(undo_dq.at(undo_preview_idx));
+        // TODO: try resizeNN if better
+        rl.imageFlipVertical(&img);
+        rl.imageResize(&img, undo_preview.width, undo_preview.height);
+        rl.updateTexture(undo_preview_canvas.texture, img.data);
+        rl.unloadImage(img);
+        undo_preview_updated = false;
+    }
+
+    rl.drawTexture(
+        undo_preview_canvas.texture, 
+        @as(i32, @intFromFloat(undo_preview.x)),
+        @as(i32, @intFromFloat(undo_preview.y)),
+        .white,
     );
-    rl.endTextureMode();
 }
 
 fn drawBorders() void {
@@ -620,6 +637,7 @@ fn record_undo_frame() void {
     undo_dq.pushBack(allocator, img) catch {
         print("memory error\n", .{});
     };
+    increment_undo_preview_idx();
     print("undo_dq head {} len {}\n", .{ undo_dq.head, undo_dq.len });
 }
  
@@ -628,5 +646,24 @@ fn undo() void {
     if (undo_dq.popBack()) |frame| {
         rl.updateTexture(canvas.texture, frame.data);
         rl.unloadImage(frame);
+        while (undo_preview_idx >= undo_dq.len) {
+            decrement_undo_preview_idx();
+        }
+    }
+}
+
+fn decrement_undo_preview_idx() void {
+    if (undo_preview_idx > 0) {
+        undo_preview_idx -= 1;
+        undo_preview_updated = true;
+        print("decrement undo preview idx to {} len {}\n", .{ undo_preview_idx, undo_dq.len });
+    }
+}
+
+fn increment_undo_preview_idx() void {
+    if (undo_preview_idx + 1 < undo_dq.len) {
+        undo_preview_idx += 1;
+        undo_preview_updated = true;
+        print("increment undo preview idx to {}, len {}\n", .{ undo_preview_idx, undo_dq.len });
     }
 }
